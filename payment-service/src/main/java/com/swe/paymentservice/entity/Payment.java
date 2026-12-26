@@ -48,6 +48,12 @@ public class Payment {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "execution_token")
+    private UUID executionToken;
+
+    @Column(name = "execution_lease_until")
+    private Instant executionLeaseUntil;
+
     public Payment(UUID orderId, String businessKey, Money money) {
         if (orderId == null) {
             throw new IllegalArgumentException("Order ID must not be null");
@@ -107,5 +113,37 @@ public class Payment {
         this.status = PaymentStatus.FAILED;
         this.failureCode = failureCode.trim();
         this.updatedAt = Instant.now();
+    }
+
+    public boolean acquireExecution(UUID token, Instant now, Instant leaseUntil) {
+        if (token == null || now == null || leaseUntil == null) {
+            throw new IllegalArgumentException("Execution claim arguments must not be null");
+        }
+
+        if (!leaseUntil.isAfter(now)) {
+            throw new IllegalArgumentException("Execution lease must expire in the future");
+        }
+
+        if (status != PaymentStatus.PENDING) {
+            return false;
+        }
+
+        if (executionLeaseUntil != null && executionLeaseUntil.isAfter(now)) {
+            return false;
+        }
+
+        executionToken = token;
+        executionLeaseUntil = leaseUntil;
+        updatedAt = now;
+
+        return true;
+    }
+
+    public boolean ownsExecution(UUID token, Instant now) {
+        return status == PaymentStatus.PENDING
+                && executionToken != null
+                && executionToken.equals(token)
+                && executionLeaseUntil != null
+                && executionLeaseUntil.isAfter(now);
     }
 }
